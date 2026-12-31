@@ -145,6 +145,67 @@ class RainApiClient(cacheDir: File? = null) {
         list
     }
 
+    suspend fun getMovieBoxPage(section: String, page: Int = 1): List<MediaSummary> = withContext(Dispatchers.IO) {
+        val key = "moviebox|$section|p$page"
+        val now = System.currentTimeMillis()
+        catalogCache[key]?.let { if (it.expiresAt > now) return@withContext it.data }
+
+        val json = getJson("$movieboxApi/$section?page=$page", maxAgeSeconds = 600)
+        val arr = json.optJSONArray("items") ?: return@withContext emptyList()
+        val isTv = section == "tv-series"
+        val out = mutableListOf<MediaSummary>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val name = o.optString("name")
+            if (name.isBlank()) continue
+            val subjectId = o.optString("subject_id")
+            if (subjectId.isBlank()) continue
+            val slug = o.optString("slug")
+            out.add(
+                MediaSummary(
+                    id = "mb:$subjectId:$slug",
+                    type = if (isTv) "series" else "movie",
+                    name = name,
+                    poster = o.optString("poster_url").ifBlank { null },
+                    imdbRating = o.optString("rating").ifBlank { null },
+                    year = o.optString("badge").ifBlank { "MovieBox" },
+                )
+            )
+        }
+        if (out.isNotEmpty()) {
+            catalogCache[key] = CacheEntry(out, now + ttlMs)
+        }
+        out
+    }
+
+    suspend fun searchMovieBox(query: String, page: Int = 1): List<MediaSummary> = withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext emptyList()
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        val json = runCatching { getJson("$movieboxApi/search?q=$q&page=$page", maxAgeSeconds = 600) }.getOrNull()
+            ?: return@withContext emptyList()
+        val arr = json.optJSONArray("items") ?: return@withContext emptyList()
+        val out = mutableListOf<MediaSummary>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val name = o.optString("name")
+            if (name.isBlank()) continue
+            val subjectId = o.optString("subject_id")
+            if (subjectId.isBlank()) continue
+            val slug = o.optString("slug")
+            out.add(
+                MediaSummary(
+                    id = "mb:$subjectId:$slug",
+                    type = "movie",
+                    name = name,
+                    poster = o.optString("poster_url").ifBlank { null },
+                    imdbRating = o.optString("rating").ifBlank { null },
+                    year = "MovieBox",
+                )
+            )
+        }
+        out
+    }
+
     private fun parseSummary(o: JSONObject, fallbackType: String): MediaSummary {
         val release = o.optString("releaseInfo", o.optString("year", ""))
         val genres = mutableListOf<String>()

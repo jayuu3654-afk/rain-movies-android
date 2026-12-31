@@ -103,8 +103,10 @@ fun BrowseScreen(
     onOpenDetail: (type: String, id: String) -> Unit,
     onOpenSearch: () -> Unit,
 ) {
-    // Tabs: Movie · Anime · TV
+    // Tabs: Movie · Anime · TV · MovieBox
     var activeTab by remember { mutableStateOf("movie") }
+    var mbSection by remember { mutableStateOf("all") } // all | movies | tv-series | animation
+    var mbPage by remember { mutableStateOf(1) }
     var genre by remember { mutableStateOf("All") }
     var country by remember { mutableStateOf("All") }
     var year by remember { mutableStateOf("All") }
@@ -121,12 +123,16 @@ fun BrowseScreen(
 
     val hasActiveFilters = genre != "All" || country != "All" || year != "All"
 
-    // Fetch catalog for selected tab & genre
-    LaunchedEffect(activeTab, genre, sort) {
+    // Fetch catalog for selected tab, MovieBox sub-section & genre
+    LaunchedEffect(activeTab, mbSection, genre, sort) {
         loading = true
+        mbPage = 1
         rawItems = runCatching {
             when (activeTab) {
-                "moviebox" -> container.api.getMovieBoxCatalog("all")
+                "moviebox" -> {
+                    if (mbSection == "all") container.api.getMovieBoxCatalog("all")
+                    else container.api.getMovieBoxPage(mbSection, 1)
+                }
                 "anime" -> {
                     val animSeries = container.api.getCatalog("series", sort, "Animation", 0)
                     val animMovies = container.api.getCatalog("movie", sort, "Animation", 0)
@@ -152,15 +158,23 @@ fun BrowseScreen(
     val shouldLoadMore by remember {
         derivedStateOf {
             val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            activeTab != "anime" && activeTab != "moviebox" && last >= filteredItems.size - 6 && rawItems.isNotEmpty() && !loadingMore && !loading
+            val canPaginate = activeTab != "anime" && (activeTab != "moviebox" || mbSection != "all")
+            canPaginate && last >= filteredItems.size - 6 && rawItems.isNotEmpty() && !loadingMore && !loading
         }
     }
 
     LaunchedEffect(shouldLoadMore) {
         if (shouldLoadMore) {
             loadingMore = true
-            val more = runCatching { container.api.getCatalog(activeTab, sort, genre, rawItems.size) }
-                .getOrDefault(emptyList())
+            val more = runCatching {
+                if (activeTab == "moviebox") {
+                    val nextPage = mbPage + 1
+                    mbPage = nextPage
+                    container.api.getMovieBoxPage(mbSection, nextPage)
+                } else {
+                    container.api.getCatalog(activeTab, sort, genre, rawItems.size)
+                }
+            }.getOrDefault(emptyList())
             val seen = rawItems.map { it.id }.toSet()
             rawItems = rawItems + more.filter { it.id !in seen }
             loadingMore = false
@@ -244,8 +258,40 @@ fun BrowseScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // 3 Dropdown Pills: Genre ▾  Country ▾  Year ▾  + Reset Icon
-            Row(
+            // MovieBox Sub-sections (All / Movies / Series / Anime) with infinite pagination
+            if (activeTab == "moviebox") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    listOf(
+                        "all" to "All (300+)",
+                        "movies" to "Movies",
+                        "tv-series" to "Series",
+                        "animation" to "Anime",
+                    ).forEach { (id, label) ->
+                        val active = mbSection == id
+                        Surface(
+                            shape = CircleShape,
+                            color = if (active) Color.White else Color(0x14FFFFFF),
+                            modifier = Modifier.clickable { mbSection = id },
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (active) Color.Black else Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                // 3 Dropdown Pills: Genre ▾  Country ▾  Year ▾  + Reset Icon
+                Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
@@ -283,6 +329,7 @@ fun BrowseScreen(
                         modifier = Modifier.size(20.dp),
                     )
                 }
+            }
             }
 
             Spacer(Modifier.height(12.dp))

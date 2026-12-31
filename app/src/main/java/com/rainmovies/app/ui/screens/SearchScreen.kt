@@ -89,11 +89,15 @@ fun SearchScreen(
         delay(320)
         val merged = coroutineScope {
             val catalogJob = async { container.catalogRepository.search(trimmed, settings) }
+            val movieBoxJob = async { runCatching { container.api.searchMovieBox(trimmed) }.getOrDefault(emptyList()) }
             val archiveJob = async { container.archive.search(trimmed, page = 1, rows = 8) }
 
             val seen = mutableSetOf<String>()
             val out = mutableListOf<MediaSummary>()
             (catalogJob.await() as? AppResult.Success)?.data?.forEach {
+                if (seen.add(it.id)) out.add(it)
+            }
+            movieBoxJob.await().forEach {
                 if (seen.add(it.id)) out.add(it)
             }
             (archiveJob.await() as? AppResult.Success)?.data?.forEach {
@@ -248,6 +252,7 @@ fun SearchScreen(
             ) {
                 items(results, key = { "${it.type}-${it.id}" }) { item ->
                     val isArchive = item.id.startsWith("archive:")
+                    val isMovieBox = item.id.startsWith("mb:")
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -297,6 +302,16 @@ fun SearchScreen(
                                             .padding(horizontal = 6.dp, vertical = 2.dp),
                                     ) {
                                         Text("FREE MP4", color = RainEmerald, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                if (isMovieBox) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(com.rainmovies.app.ui.theme.RainBlue.copy(alpha = 0.18f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Text("MOVIEBOX", color = com.rainmovies.app.ui.theme.RainBlue, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
