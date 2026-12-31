@@ -81,6 +81,45 @@ class RainApiClient(cacheDir: File? = null) {
         val now = System.currentTimeMillis()
         catalogCache[key]?.let { if (it.expiresAt > now) return@withContext it.data }
 
+        if (section == "all") {
+            val json = getJson("$movieboxApi/home", maxAgeSeconds = 900)
+            val secs = json.optJSONArray("sections") ?: return@withContext emptyList()
+            val blocked = setOf("Adult Animation", "BL Story")
+            val seen = mutableSetOf<String>()
+            val out = mutableListOf<MediaSummary>()
+            for (i in 0 until secs.length()) {
+                val sec = secs.getJSONObject(i)
+                val secName = sec.optString("section")
+                if (blocked.any { secName.contains(it, ignoreCase = true) }) continue
+                val items = sec.optJSONArray("items") ?: continue
+                for (j in 0 until items.length()) {
+                    val o = items.getJSONObject(j)
+                    val name = o.optString("name").ifBlank { continue }
+                    val subjectId = o.optString("subject_id").ifBlank { continue }
+                    if (!seen.add(subjectId)) continue
+                    val slug = o.optString("slug")
+                    val isTv = secName.contains("Series", ignoreCase = true) ||
+                        secName.contains("Drama", ignoreCase = true) ||
+                        secName.contains("Anime", ignoreCase = true) ||
+                        secName.contains("Shows", ignoreCase = true)
+                    out.add(
+                        MediaSummary(
+                            id = "mb:$subjectId:$slug",
+                            type = if (isTv) "series" else "movie",
+                            name = name,
+                            poster = o.optString("poster_url").ifBlank { null },
+                            imdbRating = o.optString("rating").ifBlank { null },
+                            year = secName.take(18),
+                        )
+                    )
+                }
+            }
+            if (out.isNotEmpty()) {
+                catalogCache[key] = CacheEntry(out, now + ttlMs)
+            }
+            return@withContext out
+        }
+
         val json = getJson("$movieboxApi/$section", maxAgeSeconds = 600)
         val arr = json.optJSONArray("items") ?: return@withContext emptyList()
         val list = (0 until arr.length()).mapNotNull { i ->

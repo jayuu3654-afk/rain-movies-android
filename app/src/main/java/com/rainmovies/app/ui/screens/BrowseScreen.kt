@@ -126,7 +126,7 @@ fun BrowseScreen(
         loading = true
         rawItems = runCatching {
             when (activeTab) {
-                "moviebox" -> container.api.getMovieBoxCatalog("movies")
+                "moviebox" -> container.api.getMovieBoxCatalog("all")
                 "anime" -> {
                     val animSeries = container.api.getCatalog("series", sort, "Animation", 0)
                     val animMovies = container.api.getCatalog("movie", sort, "Animation", 0)

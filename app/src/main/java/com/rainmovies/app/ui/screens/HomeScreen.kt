@@ -92,7 +92,7 @@ fun HomeScreen(
                 loading = false
             }
             launch {
-                val res = runCatching { container.api.getMovieBoxCatalog("movies") }.getOrDefault(emptyList())
+                val res = runCatching { container.api.getMovieBoxCatalog("all") }.getOrDefault(emptyList())
                 if (res.isNotEmpty()) movieBoxMovies = res
             }
             launch {
