@@ -10,9 +10,25 @@ data class WorldLang(
 
 object CatalogData {
     val GENRES = listOf(
-        "All", "Action", "Adventure", "Animation", "Comedy", "Crime",
-        "Documentary", "Drama", "Family", "Fantasy", "Horror",
-        "Mystery", "Romance", "Sci-Fi", "Thriller",
+        "All", "Action", "Adventure", "Animation", "Biography", "Comedy",
+        "Crime", "Documentary", "Drama", "Family", "Fantasy", "Film-Noir",
+        "Game-Show", "History", "Horror", "Music", "Musical", "Mystery",
+        "News", "Reality-TV", "Romance", "Sci-Fi", "Short", "Sport",
+        "Talk-Show", "Thriller", "War", "Western",
+    )
+
+    val COUNTRIES = listOf(
+        "All", "United States", "United Kingdom", "Korea", "Japan",
+        "Bangladesh", "China", "Egypt", "France", "Germany", "India",
+        "Indonesia", "Iraq", "Italy", "Ivory Coast", "Kenya", "Lebanon",
+        "Mexico", "Morocco", "Nigeria", "Pakistan", "Philippines",
+        "Russia", "Saudi Arabia", "South Africa", "Spain", "Syria",
+        "Thailand", "Malaysia", "Turkey",
+    )
+
+    val YEARS = listOf(
+        "All", "2026", "2025", "2024", "2023", "2022", "2021", "2020",
+        "2019", "2018", "2017", "2016", "2015", "2010s", "2000s", "1990s", "Classic",
     )
 
     val ALL_PROVIDERS = listOf(
