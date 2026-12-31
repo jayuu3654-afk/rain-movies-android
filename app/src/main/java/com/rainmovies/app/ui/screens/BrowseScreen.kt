@@ -55,7 +55,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.rainmovies.app.AppContainer
 import com.rainmovies.app.data.model.MediaSummary
 import com.rainmovies.app.data.remote.CatalogData
@@ -473,8 +475,14 @@ private fun BrowseGridPosterCard(
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color(0xFF141418)),
         ) {
+            val ctx = LocalContext.current
+            val fastPoster = item.poster?.replace("/poster/large/", "/poster/medium/")
             AsyncImage(
-                model = item.poster,
+                model = ImageRequest.Builder(ctx)
+                    .data(fastPoster)
+                    .size(260, 390)
+                    .crossfade(100)
+                    .build(),
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

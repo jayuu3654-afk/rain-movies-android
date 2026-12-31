@@ -20,6 +20,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.TimeUnit
 import com.rainmovies.app.ui.components.RainFloatingNavBar
 import com.rainmovies.app.ui.screens.BrowseScreen
 import com.rainmovies.app.ui.screens.DetailScreen
@@ -34,6 +42,36 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // High-concurrency Coil ImageLoader (20 parallel posters/host + 120MB disk cache + RGB_565)
+        Coil.setImageLoader {
+            val imageOkHttp = OkHttpClient.Builder()
+                .dispatcher(Dispatcher().apply {
+                    maxRequests = 64
+                    maxRequestsPerHost = 20
+                })
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
+            ImageLoader.Builder(applicationContext)
+                .okHttpClient(imageOkHttp)
+                .memoryCache {
+                    MemoryCache.Builder(applicationContext)
+                        .maxSizePercent(0.30)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(File(applicationContext.cacheDir, "rain_posters"))
+                        .maxSizeBytes(120L * 1024 * 1024)
+                        .build()
+                }
+                .respectCacheHeaders(false)
+                .allowRgb565(true)
+                .crossfade(120)
+                .build()
+        }
 
         setContent {
             val container = remember { AppContainer(applicationContext) }
