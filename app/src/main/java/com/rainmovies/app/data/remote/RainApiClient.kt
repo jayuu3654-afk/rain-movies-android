@@ -1,0 +1,210 @@
+package com.rainmovies.app.data.remote
+
+import com.rainmovies.app.data.model.AppSettings
+import com.rainmovies.app.data.model.Episode
+import com.rainmovies.app.data.model.MediaDetail
+import com.rainmovies.app.data.model.MediaSummary
+import com.rainmovies.app.data.model.ParsedStream
+import com.rainmovies.app.data.model.SubtitleTrack
+import com.rainmovies.app.data.parser.StreamParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+
+class RainApiClient {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(16, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
+    private val cinemeta = "https://v3-cinemeta.strem.io"
+    private val torrentio = "https://torrentio.strem.fun"
+    private val opensubs = "https://opensubtitles-v3.strem.io"
+
+    private suspend fun getJson(url: String): JSONObject = withContext(Dispatchers.IO) {
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "RainMoviesAndroid/1.0")
+            .build()
+        client.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
+            JSONObject(res.body?.string().orEmpty())
+        }
+    }
+
+    private fun parseSummary(o: JSONObject, fallbackType: String): MediaSummary {
+        val release = o.optString("releaseInfo", o.optString("year", ""))
+        val genres = mutableListOf<String>()
+        o.optJSONArray("genres")?.let { a -> for (i in 0 until a.length()) genres.add(a.optString(i)) }
+        val cast = mutableListOf<String>()
+        o.optJSONArray("cast")?.let { a -> for (i in 0 until a.length()) cast.add(a.optString(i)) }
+        return MediaSummary(
+            id = o.optString("id", ""),
+            type = o.optString("type", fallbackType).ifBlank { fallbackType },
+            name = o.optString("name", "Untitled"),
+            poster = o.optString("poster").ifBlank { null },
+            background = o.optString("background").ifBlank { null },
+            description = o.optString("description", ""),
+            year = release.split("–", "-").firstOrNull()?.trim().orEmpty(),
+            imdbRating = o.optString("imdbRating").ifBlank { null },
+            runtime = o.optString("runtime").ifBlank { null },
+            genres = genres,
+            cast = cast,
+            country = o.optString("country").ifBlank { null },
+        )
+    }
+
+    suspend fun getCatalog(
+        type: String,
+        catalog: String = "top",
+        genre: String? = null,
+        skip: Int = 0,
+    ): List<MediaSummary> {
+        val extras = mutableListOf<String>()
+        if (!genre.isNullOrBlank() && genre != "All") {
+            extras.add("genre=${URLEncoder.encode(genre, "UTF-8")}")
+        }
+        if (skip > 0) extras.add("skip=$skip")
+        val extra = if (extras.isNotEmpty()) "/${extras.joinToString("&")}" else ""
+        val json = getJson("$cinemeta/catalog/$type/$catalog$extra.json")
+        val metas = json.optJSONArray("metas") ?: return emptyList()
+        return (0 until metas.length()).mapNotNull { i ->
+            val m = parseSummary(metas.getJSONObject(i), type)
+            if (m.id.isNotBlank()) m else null
+        }
+    }
+
+    suspend fun search(query: String): List<MediaSummary> = withContext(Dispatchers.IO) {
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        if (q.isBlank()) return@withContext emptyList()
+        val mJob = async { runCatching { getJson("$cinemeta/catalog/movie/top/search=$q.json") }.getOrNull() }
+        val sJob = async { runCatching { getJson("$cinemeta/catalog/series/top/search=$q.json") }.getOrNull() }
+        val seen = mutableSetOf<String>()
+        val out = mutableListOf<MediaSummary>()
+        listOf(mJob.await() to "movie", sJob.await() to "series").forEach { (json, type) ->
+            val arr = json?.optJSONArray("metas") ?: return@forEach
+            for (i in 0 until arr.length()) {
+                val item = parseSummary(arr.getJSONObject(i), type)
+                if (item.id.isNotBlank() && seen.add(item.id)) out.add(item)
+            }
+        }
+        out
+    }
+
+    suspend fun getDetail(type: String, imdbId: String): MediaDetail {
+        val json = getJson("$cinemeta/meta/$type/${URLEncoder.encode(imdbId, "UTF-8")}.json")
+        val meta = json.getJSONObject("meta")
+        val summary = parseSummary(meta, type)
+        val eps = mutableListOf<Episode>()
+        meta.optJSONArray("videos")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val v = arr.getJSONObject(i)
+                val s = v.optInt("season", 0)
+                val e = v.optInt("episode", v.optInt("number", 0))
+                if (s > 0 && e > 0) {
+                    eps.add(
+                        Episode(
+                            id = v.optString("id", "$imdbId:$s:$e"),
+                            season = s,
+                            episode = e,
+                            title = v.optString("title", v.optString("name", "Episode $e")),
+                            overview = v.optString("overview", v.optString("description", "")),
+                            thumbnail = v.optString("thumbnail").ifBlank { null },
+                        )
+                    )
+                }
+            }
+        }
+        return MediaDetail(summary, eps.sortedWith(compareBy({ it.season }, { it.episode })))
+    }
+
+    suspend fun getWorldTitles(langCode: String, type: String, tmdbKey: String): List<MediaSummary> =
+        withContext(Dispatchers.IO) {
+            if (tmdbKey.isNotBlank()) {
+                val discovered = runCatching {
+                    val endpoint = if (type == "series") "tv" else "movie"
+                    val json = getJson(
+                        "https://api.themoviedb.org/3/discover/$endpoint?api_key=${URLEncoder.encode(tmdbKey, "UTF-8")}&with_original_language=$langCode&sort_by=popularity.desc&page=1"
+                    )
+                    val results = json.optJSONArray("results") ?: JSONArray()
+                    (0 until minOf(results.length(), 15)).map { idx ->
+                        async {
+                            val r = results.getJSONObject(idx)
+                            val ext = runCatching {
+                                getJson("https://api.themoviedb.org/3/$endpoint/${r.getInt("id")}/external_ids?api_key=${URLEncoder.encode(tmdbKey, "UTF-8")}")
+                            }.getOrNull()
+                            val imdb = ext?.optString("imdb_id")?.ifBlank { null } ?: return@async null
+                            val rel = r.optString("release_date", r.optString("first_air_date", ""))
+                            MediaSummary(
+                                id = imdb,
+                                type = type,
+                                name = r.optString("title", r.optString("name", "Untitled")),
+                                poster = r.optString("poster_path").takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/w500$it" },
+                                background = r.optString("backdrop_path").takeIf { it.isNotBlank() }?.let { "https://image.tmdb.org/t/p/original$it" },
+                                description = r.optString("overview", ""),
+                                year = rel.take(4),
+                                imdbRating = r.optDouble("vote_average", 0.0).takeIf { it > 0 }?.let { String.format("%.1f", it) },
+                            )
+                        }
+                    }.awaitAll().filterNotNull()
+                }.getOrNull()
+                if (!discovered.isNullOrEmpty()) return@withContext discovered
+            }
+
+            val lang = CatalogData.WORLD_LANGUAGES.firstOrNull { it.code == langCode }
+                ?: CatalogData.WORLD_LANGUAGES.first()
+            val ids = if (type == "series") lang.series else lang.movies
+            ids.map { id ->
+                async { runCatching { getDetail(type, id).summary }.getOrNull() }
+            }.awaitAll().filterNotNull()
+        }
+
+    suspend fun getStreams(
+        type: String,
+        imdbId: String,
+        settings: AppSettings,
+        season: Int? = null,
+        episode: Int? = null,
+    ): List<ParsedStream> {
+        val parts = mutableListOf<String>()
+        if (settings.providers.isNotEmpty()) parts.add("providers=${settings.providers.joinToString(",")}")
+        if (settings.sortBy.isNotBlank()) parts.add("sort=${settings.sortBy}")
+        if (settings.qualityExclusions.isNotEmpty()) parts.add("qualityfilter=${settings.qualityExclusions.joinToString(",")}")
+        val langs = settings.languages.filter { it != "all" }
+        if (langs.isNotEmpty()) parts.add("language=${langs.joinToString(",")}")
+        if (settings.debridProvider != "none" && settings.debridApiKey.isNotBlank()) {
+            parts.add("${settings.debridProvider}=${URLEncoder.encode(settings.debridApiKey.trim(), "UTF-8")}")
+        }
+        val config = parts.joinToString("|")
+        val target = if (type == "series" && season != null && episode != null) "$imdbId:$season:$episode" else imdbId
+        val url = if (config.isNotBlank()) "$torrentio/$config/stream/$type/$target.json" else "$torrentio/stream/$type/$target.json"
+        val json = getJson(url)
+        val arr = json.optJSONArray("streams") ?: return emptyList()
+        return (0 until arr.length()).map { i -> StreamParser.parse(arr.getJSONObject(i), i, imdbId, type) }
+    }
+
+    suspend fun getSubtitles(
+        type: String,
+        imdbId: String,
+        season: Int? = null,
+        episode: Int? = null,
+    ): List<SubtitleTrack> {
+        val target = if (type == "series" && season != null && episode != null) "$imdbId:$season:$episode" else imdbId
+        val json = getJson("$opensubs/subtitles/$type/$target.json")
+        val arr = json.optJSONArray("subtitles") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            val u = o.optString("url").ifBlank { return@mapNotNull null }
+            val l = o.optString("lang", "unknown")
+            SubtitleTrack(o.optString("id", "$l-$i"), u, l, l.uppercase())
+        }
+    }
+}
