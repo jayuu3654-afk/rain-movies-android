@@ -92,10 +92,14 @@ data class WatchHistoryEntry(
 
 data class AppSettings(
     val pureBlackOled: Boolean = true,
+    val themeMode: String = "oled", // "oled" | "charcoal" | "nothing"
     val glassEffects: Boolean = true,
     val defaultServerId: String = "nontongo",
     val shieldStrict: Boolean = true,
     val skipSeconds: Int = 10,
+    val autoPlayNext: Boolean = true,
+    val defaultPlaybackSpeed: Float = 1.0f,
+    val maxDownloadCount: Int = 25, // -1 = unlimited
     val preferredSubtitleLang: String = "eng",
     val languages: Set<String> = setOf("all"),
     val providers: Set<String> = DEFAULT_PROVIDERS,

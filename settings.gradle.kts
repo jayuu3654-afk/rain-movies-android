@@ -15,4 +15,8 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "RainMoviesAndroid"
-include(":app")
+include(
+    ":app",
+    ":core",
+    ":domain",
+)
