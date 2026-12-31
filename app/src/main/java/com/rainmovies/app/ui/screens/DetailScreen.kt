@@ -107,10 +107,10 @@ fun DetailScreen(
         loading = false
     }
 
-    LaunchedEffect(type, imdbId, selectedEpisode, settings.providers, settings.languages, settings.debridApiKey, settings.qualityExclusions, settings.sortBy) {
+    LaunchedEffect(type, imdbId, detail?.summary?.name, selectedEpisode, settings.providers, settings.languages, settings.debridApiKey, settings.qualityExclusions, settings.sortBy) {
         if (type == "series" && selectedEpisode == null && detail?.episodes?.isNotEmpty() == true) return@LaunchedEffect
         loadingStreams = true
-        streams = runCatching {
+        val torrentioStreams = runCatching {
             container.api.getStreams(
                 type = type,
                 imdbId = imdbId,
@@ -119,6 +119,20 @@ fun DetailScreen(
                 episode = selectedEpisode?.episode,
             )
         }.getOrDefault(emptyList())
+        val movieBoxTitle = detail?.summary?.name.orEmpty()
+        val mbStreams = if (movieBoxTitle.isNotBlank()) {
+            runCatching {
+                container.api.getMovieBoxStreams(
+                    title = movieBoxTitle,
+                    type = type,
+                    season = selectedEpisode?.season ?: 1,
+                    episode = selectedEpisode?.episode ?: 1,
+                )
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        streams = mbStreams + torrentioStreams
         loadingStreams = false
     }
 

@@ -37,6 +37,7 @@ class RainApiClient(cacheDir: File? = null) {
     private val cinemeta = "https://v3-cinemeta.strem.io"
     private val torrentio = "https://torrentio.strem.fun"
     private val opensubs = "https://opensubtitles-v3.strem.io"
+    private val movieboxApi = "https://rain-moviebox-api.vercel.app"
 
     private data class CacheEntry<T>(val data: T, val expiresAt: Long)
 
@@ -264,5 +265,106 @@ class RainApiClient(cacheDir: File? = null) {
             val l = o.optString("lang", "unknown")
             SubtitleTrack(o.optString("id", "$l-$i"), u, l, l.uppercase())
         }
+    }
+
+    suspend fun getMovieBoxStreams(
+        title: String,
+        type: String,
+        season: Int = 1,
+        episode: Int = 1,
+    ): List<ParsedStream> = withContext(Dispatchers.IO) {
+        if (title.isBlank()) return@withContext emptyList()
+        val encoded = URLEncoder.encode(title.trim(), "UTF-8")
+        val searchJson = runCatching { getJson("$movieboxApi/search?q=$encoded", maxAgeSeconds = 600) }.getOrNull()
+            ?: return@withContext emptyList()
+        val items = searchJson.optJSONArray("items") ?: return@withContext emptyList()
+        if (items.length() == 0) return@withContext emptyList()
+
+        // Pick best matching title
+        val normTitle = title.lowercase().replace(Regex("[^a-z0-9]"), "")
+        var best: JSONObject = items.getJSONObject(0)
+        for (i in 0 until minOf(items.length(), 8)) {
+            val cand = items.getJSONObject(i)
+            val candName = cand.optString("name").lowercase().replace(Regex("[^a-z0-9]"), "")
+            if (candName == normTitle) {
+                best = cand
+                break
+            }
+        }
+        val subjectId = best.optString("subject_id").ifBlank { return@withContext emptyList() }
+        val slug = best.optString("slug").ifBlank { return@withContext emptyList() }
+        val se = if (type == "series") season else 0
+        val ep = if (type == "series") episode else 0
+
+        val streamJson = runCatching {
+            getJson(
+                "$movieboxApi/api/stream/$subjectId?detail_path=${URLEncoder.encode(slug, "UTF-8")}&se=$se&ep=$ep",
+                maxAgeSeconds = 300,
+            )
+        }.getOrNull() ?: return@withContext emptyList()
+
+        val out = mutableListOf<ParsedStream>()
+        val sources = streamJson.optJSONArray("sources") ?: JSONArray()
+        for (i in 0 until sources.length()) {
+            val s = sources.getJSONObject(i)
+            val u = s.optString("url").ifBlank { continue }
+            val duration = s.optInt("duration", 0)
+            // Skip short trailer/promo clips
+            if (duration in 1..119) continue
+            val resNum = s.optInt("resolution", 0)
+            val resLabel = if (resNum >= 2160) "4K" else if (resNum > 0) "${resNum}p" else "HD"
+            val bytes = s.optString("size").toLongOrNull() ?: 0L
+            val sizeText = if (bytes > 0L) String.format("%.0f MB", bytes / (1024.0 * 1024.0)) else ""
+            out.add(
+                ParsedStream(
+                    id = "mb-$subjectId-$i",
+                    filename = "${best.optString("name", title)} · MovieBox $resLabel",
+                    provider = "MovieBox",
+                    resolution = resLabel,
+                    resolutionRank = when {
+                        resNum >= 2160 -> 4
+                        resNum >= 1080 -> 3
+                        resNum >= 720 -> 2
+                        else -> 1
+                    },
+                    quality = s.optString("format", "MP4"),
+                    hdr = emptyList(),
+                    codec = s.optString("codec", "H264").uppercase(),
+                    audio = "",
+                    seeders = 999,
+                    sizeText = sizeText,
+                    languages = listOf("EN"),
+                    isCached = true,
+                    debridTag = "MOVIEBOX",
+                    directUrl = u,
+                )
+            )
+        }
+        val hls = streamJson.optJSONArray("hls") ?: JSONArray()
+        for (i in 0 until hls.length()) {
+            val h = hls.optJSONObject(i)
+            val u = h?.optString("url").orEmpty().ifBlank { hls.optString(i) }
+            if (u.isBlank()) continue
+            out.add(
+                ParsedStream(
+                    id = "mb-hls-$subjectId-$i",
+                    filename = "${best.optString("name", title)} · MovieBox HLS",
+                    provider = "MovieBox",
+                    resolution = "HD",
+                    resolutionRank = 2,
+                    quality = "HLS",
+                    hdr = emptyList(),
+                    codec = "M3U8",
+                    audio = "",
+                    seeders = 999,
+                    sizeText = "Adaptive",
+                    languages = listOf("EN"),
+                    isCached = true,
+                    debridTag = "MOVIEBOX",
+                    directUrl = u,
+                )
+            )
+        }
+        out
     }
 }
