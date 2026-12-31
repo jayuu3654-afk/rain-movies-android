@@ -9,6 +9,6 @@ import com.rainmovies.app.data.remote.ServerEngine
 class AppContainer(context: Context) {
     val settingsStore = SettingsStore(context.applicationContext)
     val db = LocalDatabase(context.applicationContext)
-    val api = RainApiClient()
+    val api = RainApiClient(context.applicationContext.cacheDir)
     val serverEngine = ServerEngine(context.applicationContext)
 }

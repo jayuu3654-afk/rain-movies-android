@@ -53,8 +53,8 @@ import com.rainmovies.app.data.model.WatchlistEntry
 import com.rainmovies.app.ui.components.MediaRail
 import com.rainmovies.app.ui.theme.GlassBorder
 import com.rainmovies.app.ui.theme.RainAmber
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
@@ -67,36 +67,52 @@ fun HomeScreen(
     val history by container.db.history.collectAsState()
     val watchlist by container.db.watchlist.collectAsState()
 
-    var loading by remember { mutableStateOf(true) }
-    var trendingMovies by remember { mutableStateOf<List<MediaSummary>>(emptyList()) }
-    var popularSeries by remember { mutableStateOf<List<MediaSummary>>(emptyList()) }
-    var topRated by remember { mutableStateOf<List<MediaSummary>>(emptyList()) }
-    var action by remember { mutableStateOf<List<MediaSummary>>(emptyList()) }
-    var sciFi by remember { mutableStateOf<List<MediaSummary>>(emptyList()) }
-    var hindi by remember { mutableStateOf<List<MediaSummary>>(emptyList()) }
-    var kdrama by remember { mutableStateOf<List<MediaSummary>>(emptyList()) }
-    var anime by remember { mutableStateOf<List<MediaSummary>>(emptyList()) }
+    var trendingMovies by remember { mutableStateOf(container.api.getCachedCatalog("movie", "top").orEmpty()) }
+    var popularSeries by remember { mutableStateOf(container.api.getCachedCatalog("series", "top").orEmpty()) }
+    var topRated by remember { mutableStateOf(container.api.getCachedCatalog("movie", "imdbRating").orEmpty()) }
+    var action by remember { mutableStateOf(container.api.getCachedCatalog("movie", "top", "Action").orEmpty()) }
+    var sciFi by remember { mutableStateOf(container.api.getCachedCatalog("movie", "top", "Sci-Fi").orEmpty()) }
+    var hindi by remember { mutableStateOf(container.api.getCachedWorldTitles("hi", "movie").orEmpty()) }
+    var kdrama by remember { mutableStateOf(container.api.getCachedWorldTitles("ko", "series").orEmpty()) }
+    var anime by remember { mutableStateOf(container.api.getCachedWorldTitles("ja", "series").orEmpty()) }
+    var loading by remember { mutableStateOf(trendingMovies.isEmpty()) }
 
+    // Progressive parallel loading: each rail renders the instant its own call finishes
     LaunchedEffect(Unit) {
         coroutineScope {
-            val tm = async { runCatching { container.api.getCatalog("movie", "top") }.getOrDefault(emptyList()) }
-            val ps = async { runCatching { container.api.getCatalog("series", "top") }.getOrDefault(emptyList()) }
-            val tr = async { runCatching { container.api.getCatalog("movie", "imdbRating") }.getOrDefault(emptyList()) }
-            val ac = async { runCatching { container.api.getCatalog("movie", "top", "Action") }.getOrDefault(emptyList()) }
-            val sf = async { runCatching { container.api.getCatalog("movie", "top", "Sci-Fi") }.getOrDefault(emptyList()) }
-            val hi = async { runCatching { container.api.getWorldTitles("hi", "movie", settings.tmdbApiKey) }.getOrDefault(emptyList()) }
-            val ko = async { runCatching { container.api.getWorldTitles("ko", "series", settings.tmdbApiKey) }.getOrDefault(emptyList()) }
-            val ja = async { runCatching { container.api.getWorldTitles("ja", "series", settings.tmdbApiKey) }.getOrDefault(emptyList()) }
-
-            trendingMovies = tm.await()
-            popularSeries = ps.await()
-            topRated = tr.await()
-            action = ac.await()
-            sciFi = sf.await()
-            hindi = hi.await()
-            kdrama = ko.await()
-            anime = ja.await()
-            loading = false
+            launch {
+                val res = runCatching { container.api.getCatalog("movie", "top") }.getOrDefault(emptyList())
+                if (res.isNotEmpty()) trendingMovies = res
+                loading = false
+            }
+            launch {
+                val res = runCatching { container.api.getCatalog("series", "top") }.getOrDefault(emptyList())
+                if (res.isNotEmpty()) popularSeries = res
+            }
+            launch {
+                val res = runCatching { container.api.getCatalog("movie", "imdbRating") }.getOrDefault(emptyList())
+                if (res.isNotEmpty()) topRated = res
+            }
+            launch {
+                val res = runCatching { container.api.getCatalog("movie", "top", "Action") }.getOrDefault(emptyList())
+                if (res.isNotEmpty()) action = res
+            }
+            launch {
+                val res = runCatching { container.api.getCatalog("movie", "top", "Sci-Fi") }.getOrDefault(emptyList())
+                if (res.isNotEmpty()) sciFi = res
+            }
+            launch {
+                val res = runCatching { container.api.getWorldTitles("hi", "movie", settings.tmdbApiKey) }.getOrDefault(emptyList())
+                if (res.isNotEmpty()) hindi = res
+            }
+            launch {
+                val res = runCatching { container.api.getWorldTitles("ko", "series", settings.tmdbApiKey) }.getOrDefault(emptyList())
+                if (res.isNotEmpty()) kdrama = res
+            }
+            launch {
+                val res = runCatching { container.api.getWorldTitles("ja", "series", settings.tmdbApiKey) }.getOrDefault(emptyList())
+                if (res.isNotEmpty()) anime = res
+            }
         }
     }
 

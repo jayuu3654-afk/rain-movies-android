@@ -11,17 +11,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
+import okhttp3.Cache
+import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
-class RainApiClient {
+class RainApiClient(cacheDir: File? = null) {
     private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(16, TimeUnit.SECONDS)
+        .apply {
+            if (cacheDir != null) {
+                cache(Cache(File(cacheDir, "rain_http_cache"), 25L * 1024 * 1024))
+            }
+        }
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
@@ -29,15 +38,37 @@ class RainApiClient {
     private val torrentio = "https://torrentio.strem.fun"
     private val opensubs = "https://opensubtitles-v3.strem.io"
 
-    private suspend fun getJson(url: String): JSONObject = withContext(Dispatchers.IO) {
+    private data class CacheEntry<T>(val data: T, val expiresAt: Long)
+
+    private val catalogCache = ConcurrentHashMap<String, CacheEntry<List<MediaSummary>>>()
+    private val detailCache = ConcurrentHashMap<String, CacheEntry<MediaDetail>>()
+    private val worldCache = ConcurrentHashMap<String, CacheEntry<List<MediaSummary>>>()
+    private val ttlMs = 15L * 60 * 1000 // 15 min in-memory cache
+
+    private suspend fun getJson(url: String, maxAgeSeconds: Int = 600): JSONObject = withContext(Dispatchers.IO) {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "RainMoviesAndroid/1.0")
+            .cacheControl(CacheControl.Builder().maxAge(maxAgeSeconds, TimeUnit.SECONDS).build())
             .build()
         client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) throw IllegalStateException("HTTP ${res.code}")
             JSONObject(res.body?.string().orEmpty())
         }
+    }
+
+    fun getCachedCatalog(
+        type: String,
+        catalog: String = "top",
+        genre: String? = null,
+        skip: Int = 0,
+    ): List<MediaSummary>? {
+        val key = "$type|$catalog|${genre ?: "All"}|$skip"
+        return catalogCache[key]?.data
+    }
+
+    fun getCachedWorldTitles(langCode: String, type: String): List<MediaSummary>? {
+        return worldCache["$langCode|$type"]?.data
     }
 
     private fun parseSummary(o: JSONObject, fallbackType: String): MediaSummary {
@@ -68,6 +99,10 @@ class RainApiClient {
         genre: String? = null,
         skip: Int = 0,
     ): List<MediaSummary> {
+        val key = "$type|$catalog|${genre ?: "All"}|$skip"
+        val now = System.currentTimeMillis()
+        catalogCache[key]?.let { if (it.expiresAt > now) return it.data }
+
         val extras = mutableListOf<String>()
         if (!genre.isNullOrBlank() && genre != "All") {
             extras.add("genre=${URLEncoder.encode(genre, "UTF-8")}")
@@ -76,10 +111,14 @@ class RainApiClient {
         val extra = if (extras.isNotEmpty()) "/${extras.joinToString("&")}" else ""
         val json = getJson("$cinemeta/catalog/$type/$catalog$extra.json")
         val metas = json.optJSONArray("metas") ?: return emptyList()
-        return (0 until metas.length()).mapNotNull { i ->
+        val list = (0 until metas.length()).mapNotNull { i ->
             val m = parseSummary(metas.getJSONObject(i), type)
             if (m.id.isNotBlank()) m else null
         }
+        if (list.isNotEmpty()) {
+            catalogCache[key] = CacheEntry(list, now + ttlMs)
+        }
+        return list
     }
 
     suspend fun search(query: String): List<MediaSummary> = withContext(Dispatchers.IO) {
@@ -100,7 +139,11 @@ class RainApiClient {
     }
 
     suspend fun getDetail(type: String, imdbId: String): MediaDetail {
-        val json = getJson("$cinemeta/meta/$type/${URLEncoder.encode(imdbId, "UTF-8")}.json")
+        val key = "$type|$imdbId"
+        val now = System.currentTimeMillis()
+        detailCache[key]?.let { if (it.expiresAt > now) return it.data }
+
+        val json = getJson("$cinemeta/meta/$type/${URLEncoder.encode(imdbId, "UTF-8")}.json", maxAgeSeconds = 3600)
         val meta = json.getJSONObject("meta")
         val summary = parseSummary(meta, type)
         val eps = mutableListOf<Episode>()
@@ -123,11 +166,19 @@ class RainApiClient {
                 }
             }
         }
-        return MediaDetail(summary, eps.sortedWith(compareBy({ it.season }, { it.episode })))
+        val detail = MediaDetail(summary, eps.sortedWith(compareBy({ it.season }, { it.episode })))
+        detailCache[key] = CacheEntry(detail, now + ttlMs)
+        return detail
     }
 
     suspend fun getWorldTitles(langCode: String, type: String, tmdbKey: String): List<MediaSummary> =
         withContext(Dispatchers.IO) {
+            val key = "$langCode|$type"
+            val now = System.currentTimeMillis()
+            if (tmdbKey.isBlank()) {
+                worldCache[key]?.let { if (it.expiresAt > now) return@withContext it.data }
+            }
+
             if (tmdbKey.isNotBlank()) {
                 val discovered = runCatching {
                     val endpoint = if (type == "series") "tv" else "movie"
@@ -156,15 +207,22 @@ class RainApiClient {
                         }
                     }.awaitAll().filterNotNull()
                 }.getOrNull()
-                if (!discovered.isNullOrEmpty()) return@withContext discovered
+                if (!discovered.isNullOrEmpty()) {
+                    worldCache[key] = CacheEntry(discovered, now + ttlMs)
+                    return@withContext discovered
+                }
             }
 
             val lang = CatalogData.WORLD_LANGUAGES.firstOrNull { it.code == langCode }
                 ?: CatalogData.WORLD_LANGUAGES.first()
             val ids = if (type == "series") lang.series else lang.movies
-            ids.map { id ->
+            val list = ids.map { id ->
                 async { runCatching { getDetail(type, id).summary }.getOrNull() }
             }.awaitAll().filterNotNull()
+            if (list.isNotEmpty()) {
+                worldCache[key] = CacheEntry(list, now + ttlMs)
+            }
+            list
         }
 
     suspend fun getStreams(
