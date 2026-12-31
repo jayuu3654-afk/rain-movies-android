@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,8 +52,11 @@ import com.rainmovies.app.AppContainer
 import com.rainmovies.app.data.model.MediaSummary
 import com.rainmovies.app.data.model.WatchlistEntry
 import com.rainmovies.app.ui.components.MediaRail
+import com.rainmovies.app.ui.components.RainSkeletonHeroBanner
+import com.rainmovies.app.ui.components.RainSkeletonPosterRow
 import com.rainmovies.app.ui.theme.GlassBorder
 import com.rainmovies.app.ui.theme.RainAmber
+import com.rainmovies.core.AppResult
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
@@ -75,6 +79,7 @@ fun HomeScreen(
     var hindi by remember { mutableStateOf(container.api.getCachedWorldTitles("hi", "movie").orEmpty()) }
     var kdrama by remember { mutableStateOf(container.api.getCachedWorldTitles("ko", "series").orEmpty()) }
     var anime by remember { mutableStateOf(container.api.getCachedWorldTitles("ja", "series").orEmpty()) }
+    var archiveFree by remember { mutableStateOf<List<MediaSummary>>(emptyList()) }
     var loading by remember { mutableStateOf(trendingMovies.isEmpty()) }
 
     // Progressive parallel loading: each rail renders the instant its own call finishes
@@ -112,6 +117,12 @@ fun HomeScreen(
             launch {
                 val res = runCatching { container.api.getWorldTitles("ja", "series", settings.tmdbApiKey) }.getOrDefault(emptyList())
                 if (res.isNotEmpty()) anime = res
+            }
+            launch {
+                val res = container.archive.getPopular(page = 1, rows = 18)
+                if (res is AppResult.Success && res.data.isNotEmpty()) {
+                    archiveFree = res.data
+                }
             }
         }
     }
@@ -297,8 +308,15 @@ fun HomeScreen(
                         }
                     }
                 } else if (loading) {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(color = Color.White)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(top = 64.dp),
+                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        RainSkeletonHeroBanner()
+                        RainSkeletonPosterRow(count = 4)
                     }
                 }
             }
@@ -317,6 +335,9 @@ fun HomeScreen(
 
         item { MediaRail("Trending Movies", trendingMovies, { onOpenDetail(it.type, it.id) }, "Popular worldwide") }
         item { MediaRail("Popular Series", popularSeries, { onOpenDetail(it.type, it.id) }, "Binge-worthy shows") }
+        if (archiveFree.isNotEmpty()) {
+            item { MediaRail("Free Classics (Archive.org)", archiveFree, { onOpenDetail(it.type, it.id) }, "Public domain · Direct MP4") }
+        }
         item { MediaRail("Bollywood & Hindi", hindi, { onOpenDetail(it.type, it.id) }, "Hindi cinema & hits") }
         item { MediaRail("Top Rated", topRated, { onOpenDetail(it.type, it.id) }, "Highest IMDb rated") }
         item { MediaRail("Korean Drama", kdrama, { onOpenDetail(it.type, it.id) }, "K-Drama favorites") }

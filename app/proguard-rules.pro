@@ -1,7 +1,9 @@
 # Rain Movies Android — R8 / ProGuard Rules
 
-# Preserve data models for clean stack traces & reflection safety
+# Preserve data & domain models for clean stack traces & reflection safety
 -keep class com.rainmovies.app.data.model.** { *; }
+-keep class com.rainmovies.domain.model.** { *; }
+-keep class com.rainmovies.core.** { *; }
 
 # WebView JS / ChromeClient safety
 -keepclassmembers class * {

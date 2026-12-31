@@ -81,11 +81,19 @@ class MainActivity : ComponentActivity() {
             val currentRoute = backStack?.destination?.route ?: "home"
             val showBottomBar = currentRoute in setOf("home", "browse", "world", "library", "settings")
 
-            RainMoviesTheme(pureBlackOled = settings.pureBlackOled) {
+            RainMoviesTheme(
+                pureBlackOled = settings.pureBlackOled,
+                themeMode = settings.themeMode,
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(if (settings.pureBlackOled) Color.Black else Color(0xFF0E0E12)),
+                        .background(
+                            when (settings.themeMode.lowercase()) {
+                                "charcoal" -> Color(0xFF0E0E12)
+                                else -> Color.Black
+                            },
+                        ),
                 ) {
                     NavHost(
                         navController = navController,
