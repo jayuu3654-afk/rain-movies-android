@@ -94,8 +94,10 @@ class RainApiClient(cacheDir: File? = null) {
                 val items = sec.optJSONArray("items") ?: continue
                 for (j in 0 until items.length()) {
                     val o = items.getJSONObject(j)
-                    val name = o.optString("name").ifBlank { continue }
-                    val subjectId = o.optString("subject_id").ifBlank { continue }
+                    val name = o.optString("name")
+                    if (name.isBlank()) continue
+                    val subjectId = o.optString("subject_id")
+                    if (subjectId.isBlank()) continue
                     if (!seen.add(subjectId)) continue
                     val slug = o.optString("slug")
                     val isTv = secName.contains("Series", ignoreCase = true) ||
