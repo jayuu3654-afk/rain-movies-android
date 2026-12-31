@@ -125,7 +125,7 @@ private val AD_HOSTS = listOf(
 )
 
 private val SAFE_PLAYER_HOSTS = listOf(
-    "nontongo", "vidmario", "autoembed", "vidlink", "2embed", "abyssplayer", "abyss.to",
+    "nontongo", "vidmario", "vidfast", "vidnest", "autoembed", "vidlink", "2embed", "abyssplayer", "abyss.to",
     "hydrax", "megacloud", "vidcloud", "streamtape", "dood", "mixdrop", "filemoon",
     "cloudflare", "workers.dev", "jsdelivr", "gstatic", "googleapis", "recaptcha",
     "hcaptcha", "jwplayer", "jwpcdn", "plyr.io", "hls", "mp4", "m3u8", "cdn",

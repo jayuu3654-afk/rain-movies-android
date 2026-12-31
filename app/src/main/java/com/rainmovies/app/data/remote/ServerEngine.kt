@@ -54,16 +54,20 @@ class ServerEngine(private val context: Context) {
         val global = if (type == "series") {
             listOf(
                 EmbedServer("nontongo", "NontonGo", "https://www.nontongo.win/embed/tv/$enc/$season/$episode", "global", "DEFAULT", 0),
-                EmbedServer("autoembed", "AutoEmbed", "https://autoembed.pro/embed/tv/$enc/$season/$episode", "global", "VERIFIED", 10),
+                EmbedServer("vidfast", "VidFast", "https://vidfast.pro/tv/$enc/$season/$episode?autoPlay=true", "global", "VERIFIED", 5),
+                EmbedServer("vidnest", "VidNest", "https://vidnest.fun/tv/$enc/$season/$episode", "global", "VERIFIED", 8),
+                EmbedServer("autoembed", "AutoEmbed", "https://autoembed.pro/embed/tv/$enc/$season/$episode", "global", "HD", 10),
                 EmbedServer("vidlink", "VidLink", "https://vidlink.pro/tv/$enc/$season/$episode", "global", "HD", 15),
-                EmbedServer("2embed", "2Embed", "https://www.2embed.cc/embedtv/$enc&s=$season&e=$episode", "global", "BACKUP", 20),
+                EmbedServer("2embed", "2Embed", "https://www.2embed.cc/embedtv/$enc&s=$season&e=$episode", "global", "BACKUP", 99),
             )
         } else {
             listOf(
                 EmbedServer("nontongo", "NontonGo", "https://www.nontongo.win/embed/movie/$enc", "global", "DEFAULT", 0),
-                EmbedServer("autoembed", "AutoEmbed", "https://autoembed.pro/embed/movie/$enc", "global", "VERIFIED", 10),
+                EmbedServer("vidfast", "VidFast", "https://vidfast.pro/movie/$enc?autoPlay=true", "global", "VERIFIED", 5),
+                EmbedServer("vidnest", "VidNest", "https://vidnest.fun/movie/$enc", "global", "VERIFIED", 8),
+                EmbedServer("autoembed", "AutoEmbed", "https://autoembed.pro/embed/movie/$enc", "global", "HD", 10),
                 EmbedServer("vidlink", "VidLink", "https://vidlink.pro/movie/$enc", "global", "HD", 12),
-                EmbedServer("2embed", "2Embed", "https://www.2embed.cc/embed/$enc", "global", "BACKUP", 20),
+                EmbedServer("2embed", "2Embed", "https://www.2embed.cc/embed/$enc", "global", "BACKUP", 99),
             )
         }
 
