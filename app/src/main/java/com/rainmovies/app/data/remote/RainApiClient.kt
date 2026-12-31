@@ -272,9 +272,34 @@ class RainApiClient(cacheDir: File? = null) {
             val lang = CatalogData.WORLD_LANGUAGES.firstOrNull { it.code == langCode }
                 ?: CatalogData.WORLD_LANGUAGES.first()
             val ids = if (type == "series") lang.series else lang.movies
-            val list = ids.map { id ->
-                async { runCatching { getDetail(type, id).summary }.getOrNull() }
-            }.awaitAll().filterNotNull()
+
+            // Run curated IMDb lookups + Cinemeta language search in parallel for 20-40+ rich unique titles
+            val curatedJob = async {
+                ids.map { id ->
+                    async { runCatching { getDetail(type, id).summary }.getOrNull() }
+                }.awaitAll().filterNotNull()
+            }
+            val searchJob = async {
+                val query = when (langCode) {
+                    "hi" -> if (type == "series") "Hindi" else "Bollywood"
+                    "ja" -> if (type == "series") "Anime" else "Japanese"
+                    "ko" -> if (type == "series") "Korean" else "Korea"
+                    else -> lang.label
+                }
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                runCatching {
+                    val json = getJson("$cinemeta/catalog/$type/top/search=$encoded.json", maxAgeSeconds = 1800)
+                    val arr = json.optJSONArray("metas") ?: JSONArray()
+                    (0 until arr.length()).mapNotNull { i ->
+                        val m = parseSummary(arr.getJSONObject(i), type)
+                        if (m.id.isNotBlank()) m else null
+                    }
+                }.getOrDefault(emptyList())
+            }
+
+            val list = (curatedJob.await() + searchJob.await())
+                .distinctBy { it.id }
+                .filter { !it.poster.isNullOrBlank() }
             if (list.isNotEmpty()) {
                 worldCache[key] = CacheEntry(list, now + ttlMs)
             }

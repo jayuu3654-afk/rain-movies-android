@@ -132,8 +132,37 @@ fun HomeScreen(
         }
     }
 
-    val hero = remember(trendingMovies) {
-        trendingMovies.firstOrNull { !it.background.isNullOrBlank() } ?: trendingMovies.firstOrNull()
+    // Strictly deduplicate across all rails so zero movies repeat between categories
+    val uniqueRails = remember(
+        trendingMovies, movieBoxMovies, popularSeries, hindi, topRated, kdrama, anime, action, sciFi
+    ) {
+        val seen = mutableSetOf<String>()
+        fun takeUnique(src: List<MediaSummary>, limit: Int = 20): List<MediaSummary> {
+            val out = mutableListOf<MediaSummary>()
+            for (item in src) {
+                if (seen.add("${item.type}:${item.id}")) {
+                    out.add(item)
+                    if (out.size >= limit) break
+                }
+            }
+            return out
+        }
+        mapOf(
+            "trending" to takeUnique(trendingMovies, 18),
+            "moviebox" to takeUnique(movieBoxMovies, 18),
+            "series" to takeUnique(popularSeries, 18),
+            "hindi" to takeUnique(hindi, 18),
+            "topRated" to takeUnique(topRated, 18),
+            "kdrama" to takeUnique(kdrama, 18),
+            "anime" to takeUnique(anime, 18),
+            "action" to takeUnique(action, 18),
+            "sciFi" to takeUnique(sciFi, 18),
+        )
+    }
+
+    val hero = remember(uniqueRails) {
+        val list = uniqueRails["trending"].orEmpty()
+        list.firstOrNull { !it.background.isNullOrBlank() } ?: list.firstOrNull()
     }
 
     val continueItems = remember(history) {
@@ -338,11 +367,11 @@ fun HomeScreen(
             }
         }
 
-        item { MediaRail("Trending Movies", trendingMovies, { onOpenDetail(it.type, it.id) }, "Popular worldwide") }
+        item { MediaRail("Trending Movies", uniqueRails["trending"].orEmpty(), { onOpenDetail(it.type, it.id) }, "Popular worldwide") }
         item {
             MediaRail(
                 title = "MovieBox Live",
-                items = movieBoxMovies,
+                items = uniqueRails["moviebox"].orEmpty(),
                 onItemClick = { item ->
                     if (item.id.startsWith("mb:")) onQuickWatch(item)
                     else onOpenDetail(item.type, item.id)
@@ -350,15 +379,15 @@ fun HomeScreen(
                 subtitle = "Direct via rain-moviebox-api.vercel.app",
             )
         }
-        item { MediaRail("Popular Series", popularSeries, { onOpenDetail(it.type, it.id) }, "Binge-worthy shows") }
+        item { MediaRail("Popular Series", uniqueRails["series"].orEmpty(), { onOpenDetail(it.type, it.id) }, "Binge-worthy shows") }
         if (archiveFree.isNotEmpty()) {
             item { MediaRail("Free Classics (Archive.org)", archiveFree, { onOpenDetail(it.type, it.id) }, "Public domain · Direct MP4") }
         }
-        item { MediaRail("Bollywood & Hindi", hindi, { onOpenDetail(it.type, it.id) }, "Hindi cinema & hits") }
-        item { MediaRail("Top Rated", topRated, { onOpenDetail(it.type, it.id) }, "Highest IMDb rated") }
-        item { MediaRail("Korean Drama", kdrama, { onOpenDetail(it.type, it.id) }, "K-Drama favorites") }
-        item { MediaRail("Anime & Japanese", anime, { onOpenDetail(it.type, it.id) }) }
-        item { MediaRail("Action", action, { onOpenDetail(it.type, it.id) }) }
-        item { MediaRail("Sci-Fi", sciFi, { onOpenDetail(it.type, it.id) }) }
+        item { MediaRail("Bollywood & Hindi", uniqueRails["hindi"].orEmpty(), { onOpenDetail(it.type, it.id) }, "Hindi cinema & hits") }
+        item { MediaRail("Top Rated", uniqueRails["topRated"].orEmpty(), { onOpenDetail(it.type, it.id) }, "Highest IMDb rated") }
+        item { MediaRail("Korean Drama", uniqueRails["kdrama"].orEmpty(), { onOpenDetail(it.type, it.id) }, "K-Drama favorites") }
+        item { MediaRail("Anime & Japanese", uniqueRails["anime"].orEmpty(), { onOpenDetail(it.type, it.id) }) }
+        item { MediaRail("Action", uniqueRails["action"].orEmpty(), { onOpenDetail(it.type, it.id) }) }
+        item { MediaRail("Sci-Fi", uniqueRails["sciFi"].orEmpty(), { onOpenDetail(it.type, it.id) }) }
     }
 }
