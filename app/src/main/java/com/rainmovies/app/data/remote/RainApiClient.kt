@@ -72,6 +72,38 @@ class RainApiClient(cacheDir: File? = null) {
         return worldCache["$langCode|$type"]?.data
     }
 
+    fun getCachedMovieBoxCatalog(section: String = "movies"): List<MediaSummary>? {
+        return catalogCache["moviebox|$section"]?.data
+    }
+
+    suspend fun getMovieBoxCatalog(section: String = "movies"): List<MediaSummary> = withContext(Dispatchers.IO) {
+        val key = "moviebox|$section"
+        val now = System.currentTimeMillis()
+        catalogCache[key]?.let { if (it.expiresAt > now) return@withContext it.data }
+
+        val json = getJson("$movieboxApi/$section", maxAgeSeconds = 600)
+        val arr = json.optJSONArray("items") ?: return@withContext emptyList()
+        val list = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            val name = o.optString("name").ifBlank { return@mapNotNull null }
+            val subjectId = o.optString("subject_id").ifBlank { return@mapNotNull null }
+            val slug = o.optString("slug")
+            val isTv = section == "tv-series"
+            MediaSummary(
+                id = "mb:$subjectId:$slug",
+                type = if (isTv) "series" else "movie",
+                name = name,
+                poster = o.optString("poster_url").ifBlank { null },
+                imdbRating = o.optString("rating").ifBlank { null },
+                year = o.optString("badge").ifBlank { "MovieBox" },
+            )
+        }
+        if (list.isNotEmpty()) {
+            catalogCache[key] = CacheEntry(list, now + ttlMs)
+        }
+        list
+    }
+
     private fun parseSummary(o: JSONObject, fallbackType: String): MediaSummary {
         val release = o.optString("releaseInfo", o.optString("year", ""))
         val genres = mutableListOf<String>()
@@ -143,6 +175,29 @@ class RainApiClient(cacheDir: File? = null) {
         val key = "$type|$imdbId"
         val now = System.currentTimeMillis()
         detailCache[key]?.let { if (it.expiresAt > now) return it.data }
+
+        if (imdbId.startsWith("mb:")) {
+            val parts = imdbId.split(":", limit = 3)
+            val slug = parts.getOrNull(2).orEmpty()
+            val json = getJson("$movieboxApi/detail/${URLEncoder.encode(slug, "UTF-8")}", maxAgeSeconds = 1800)
+            val subj = json.optJSONObject("data")?.optJSONObject("subject") ?: JSONObject()
+            val cover = subj.optJSONObject("cover")?.optString("url").orEmpty().ifBlank { null }
+            val genres = subj.optString("genre").split(",").map { it.trim() }.filter { it.isNotBlank() }
+            val summary = MediaSummary(
+                id = imdbId,
+                type = if (subj.optInt("subjectType", 1) == 2) "series" else "movie",
+                name = subj.optString("title", "MovieBox Title"),
+                poster = cover,
+                background = cover,
+                description = subj.optString("description", ""),
+                year = subj.optString("releaseDate", "").take(4),
+                imdbRating = subj.optString("imdbRatingValue").ifBlank { null },
+                genres = genres,
+            )
+            val detail = MediaDetail(summary, emptyList())
+            detailCache[key] = CacheEntry(detail, now + ttlMs)
+            return detail
+        }
 
         val json = getJson("$cinemeta/meta/$type/${URLEncoder.encode(imdbId, "UTF-8")}.json", maxAgeSeconds = 3600)
         val meta = json.getJSONObject("meta")

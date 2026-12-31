@@ -72,6 +72,7 @@ fun HomeScreen(
     val watchlist by container.db.watchlist.collectAsState()
 
     var trendingMovies by remember { mutableStateOf(container.api.getCachedCatalog("movie", "top").orEmpty()) }
+    var movieBoxMovies by remember { mutableStateOf(container.api.getCachedMovieBoxCatalog("movies").orEmpty()) }
     var popularSeries by remember { mutableStateOf(container.api.getCachedCatalog("series", "top").orEmpty()) }
     var topRated by remember { mutableStateOf(container.api.getCachedCatalog("movie", "imdbRating").orEmpty()) }
     var action by remember { mutableStateOf(container.api.getCachedCatalog("movie", "top", "Action").orEmpty()) }
@@ -89,6 +90,10 @@ fun HomeScreen(
                 val res = runCatching { container.api.getCatalog("movie", "top") }.getOrDefault(emptyList())
                 if (res.isNotEmpty()) trendingMovies = res
                 loading = false
+            }
+            launch {
+                val res = runCatching { container.api.getMovieBoxCatalog("movies") }.getOrDefault(emptyList())
+                if (res.isNotEmpty()) movieBoxMovies = res
             }
             launch {
                 val res = runCatching { container.api.getCatalog("series", "top") }.getOrDefault(emptyList())
@@ -334,6 +339,17 @@ fun HomeScreen(
         }
 
         item { MediaRail("Trending Movies", trendingMovies, { onOpenDetail(it.type, it.id) }, "Popular worldwide") }
+        item {
+            MediaRail(
+                title = "MovieBox Live",
+                items = movieBoxMovies,
+                onItemClick = { item ->
+                    if (item.id.startsWith("mb:")) onQuickWatch(item)
+                    else onOpenDetail(item.type, item.id)
+                },
+                subtitle = "Direct via rain-moviebox-api.vercel.app",
+            )
+        }
         item { MediaRail("Popular Series", popularSeries, { onOpenDetail(it.type, it.id) }, "Binge-worthy shows") }
         if (archiveFree.isNotEmpty()) {
             item { MediaRail("Free Classics (Archive.org)", archiveFree, { onOpenDetail(it.type, it.id) }, "Public domain · Direct MP4") }

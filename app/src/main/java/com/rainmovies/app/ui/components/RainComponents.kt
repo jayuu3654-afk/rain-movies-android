@@ -144,12 +144,14 @@ fun PosterCard(
         ) {
             if (!item.poster.isNullOrBlank()) {
                 val ctx = LocalContext.current
-                val fastPoster = item.poster.replace("/poster/large/", "/poster/medium/")
+                val fastPoster = item.poster
+                    .replace("/poster/large/", "/poster/small/")
+                    .replace("/poster/medium/", "/poster/small/")
                 AsyncImage(
                     model = ImageRequest.Builder(ctx)
                         .data(fastPoster)
-                        .size(260, 390)
-                        .crossfade(100)
+                        .size(200, 300)
+                        .crossfade(false)
                         .build(),
                     contentDescription = item.name,
                     contentScale = ContentScale.Crop,

@@ -126,6 +126,7 @@ fun BrowseScreen(
         loading = true
         rawItems = runCatching {
             when (activeTab) {
+                "moviebox" -> container.api.getMovieBoxCatalog("movies")
                 "anime" -> {
                     val animSeries = container.api.getCatalog("series", sort, "Animation", 0)
                     val animMovies = container.api.getCatalog("movie", sort, "Animation", 0)
@@ -151,7 +152,7 @@ fun BrowseScreen(
     val shouldLoadMore by remember {
         derivedStateOf {
             val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            activeTab != "anime" && last >= filteredItems.size - 6 && rawItems.isNotEmpty() && !loadingMore && !loading
+            activeTab != "anime" && activeTab != "moviebox" && last >= filteredItems.size - 6 && rawItems.isNotEmpty() && !loadingMore && !loading
         }
     }
 
@@ -192,13 +193,13 @@ fun BrowseScreen(
                 }
             }
 
-            // Category Tabs: Movie · Anime · TV
+            // Category Tabs: Movie · Anime · TV · MovieBox
             Row(
                 modifier = Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                listOf("movie" to "Movie", "anime" to "Anime", "series" to "TV").forEach { (id, label) ->
+                listOf("movie" to "Movie", "anime" to "Anime", "series" to "TV", "moviebox" to "MovieBox").forEach { (id, label) ->
                     val selected = activeTab == id
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -476,12 +477,14 @@ private fun BrowseGridPosterCard(
                 .background(Color(0xFF141418)),
         ) {
             val ctx = LocalContext.current
-            val fastPoster = item.poster?.replace("/poster/large/", "/poster/medium/")
+            val fastPoster = item.poster
+                ?.replace("/poster/large/", "/poster/small/")
+                ?.replace("/poster/medium/", "/poster/small/")
             AsyncImage(
                 model = ImageRequest.Builder(ctx)
                     .data(fastPoster)
-                    .size(260, 390)
-                    .crossfade(100)
+                    .size(200, 300)
+                    .crossfade(false)
                     .build(),
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
