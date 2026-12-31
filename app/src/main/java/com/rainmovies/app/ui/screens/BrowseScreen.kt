@@ -130,7 +130,15 @@ fun BrowseScreen(
         rawItems = runCatching {
             when (activeTab) {
                 "moviebox" -> {
-                    if (mbSection == "all") container.api.getMovieBoxCatalog("all")
+                    val mobile = when (mbSection) {
+                        "all" -> runCatching { container.movieBoxMobile.fetchAllIndia(1) }.getOrDefault(emptyList())
+                        "movies" -> runCatching { container.movieBoxMobile.fetchTab(2, 1) }.getOrDefault(emptyList())
+                        "tv-series" -> runCatching { container.movieBoxMobile.fetchTab(5, 1) }.getOrDefault(emptyList())
+                        "animation" -> runCatching { container.movieBoxMobile.fetchTab(8, 1) }.getOrDefault(emptyList())
+                        else -> emptyList()
+                    }
+                    if (mobile.isNotEmpty()) mobile
+                    else if (mbSection == "all") container.api.getMovieBoxCatalog("all")
                     else container.api.getMovieBoxPage(mbSection, 1)
                 }
                 "anime" -> {
@@ -170,7 +178,14 @@ fun BrowseScreen(
                 if (activeTab == "moviebox") {
                     val nextPage = mbPage + 1
                     mbPage = nextPage
-                    container.api.getMovieBoxPage(mbSection, nextPage)
+                    val tid = when (mbSection) {
+                        "movies" -> 2
+                        "tv-series" -> 5
+                        "animation" -> 8
+                        else -> 1
+                    }
+                    val mobile = runCatching { container.movieBoxMobile.fetchTab(tid, nextPage) }.getOrDefault(emptyList())
+                    if (mobile.isNotEmpty()) mobile else container.api.getMovieBoxPage(mbSection, nextPage)
                 } else {
                     container.api.getCatalog(activeTab, sort, genre, rawItems.size)
                 }
