@@ -91,6 +91,10 @@ fun DetailScreen(
     var streams by remember { mutableStateOf<List<ParsedStream>>(emptyList()) }
     var loadingStreams by remember { mutableStateOf(false) }
 
+    // Torrentio Filter Chips
+    var streamFilter by remember { mutableStateOf("All") }
+    val filterOptions = listOf("All", "4K", "1080p", "720p", "HDR", "Cached")
+
     LaunchedEffect(type, imdbId) {
         loading = true
         val res = runCatching { container.api.getDetail(type, imdbId) }.getOrNull()
@@ -103,7 +107,7 @@ fun DetailScreen(
         loading = false
     }
 
-    LaunchedEffect(type, imdbId, selectedEpisode, settings.providers, settings.languages, settings.debridApiKey) {
+    LaunchedEffect(type, imdbId, selectedEpisode, settings.providers, settings.languages, settings.debridApiKey, settings.qualityExclusions, settings.sortBy) {
         if (type == "series" && selectedEpisode == null && detail?.episodes?.isNotEmpty() == true) return@LaunchedEffect
         loadingStreams = true
         streams = runCatching {
@@ -116,6 +120,17 @@ fun DetailScreen(
             )
         }.getOrDefault(emptyList())
         loadingStreams = false
+    }
+
+    val filteredStreams = remember(streams, streamFilter) {
+        when (streamFilter) {
+            "4K" -> streams.filter { it.resolution.contains("4K", ignoreCase = true) || it.resolution.contains("2160", ignoreCase = true) }
+            "1080p" -> streams.filter { it.resolution.contains("1080", ignoreCase = true) }
+            "720p" -> streams.filter { it.resolution.contains("720", ignoreCase = true) }
+            "HDR" -> streams.filter { it.hdr.isNotEmpty() }
+            "Cached" -> streams.filter { it.isCached || it.directUrl != null }
+            else -> streams
+        }
     }
 
     if (loading) {
@@ -376,7 +391,7 @@ fun DetailScreen(
             }
         }
 
-        // Torrentio Streams
+        // Torrentio Streams + Filter Chips
         item {
             Spacer(Modifier.height(24.dp))
             Row(
@@ -386,7 +401,31 @@ fun DetailScreen(
             ) {
                 Text("Torrentio Streams", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 if (!loadingStreams) {
-                    Text("${streams.size}", color = TextSecondary, fontSize = 13.sp)
+                    Text("${filteredStreams.size}/${streams.size}", color = TextSecondary, fontSize = 13.sp)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(filterOptions) { chip ->
+                    val active = streamFilter == chip
+                    Surface(
+                        shape = CircleShape,
+                        color = if (active) Color.White else Color(0x14FFFFFF),
+                        modifier = Modifier
+                            .border(1.dp, if (active) Color.White else Color(0x18FFFFFF), CircleShape)
+                            .clickable { streamFilter = chip },
+                    ) {
+                        Text(
+                            chip,
+                            color = if (active) Color.Black else Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -398,8 +437,18 @@ fun DetailScreen(
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(26.dp))
                 }
             }
+        } else if (filteredStreams.isEmpty()) {
+            item {
+                Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        if (streams.isEmpty()) "No Torrentio streams found. Try Watch Now." else "No streams match \"$streamFilter\".",
+                        color = TextSecondary,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
         } else {
-            items(streams.take(25), key = { it.id }) { stream ->
+            items(filteredStreams.take(30), key = { it.id }) { stream ->
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -420,6 +469,9 @@ fun DetailScreen(
                         }
                         if (stream.isCached) {
                             Text(stream.debridTag ?: "DIRECT", color = RainEmerald, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (stream.hdr.isNotEmpty()) {
+                            Text(stream.hdr.joinToString(" "), color = RainAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                         if (stream.codec.isNotBlank()) Text(stream.codec, color = TextSecondary, fontSize = 10.5.sp)
                         if (stream.audio.isNotBlank()) Text(stream.audio, color = TextSecondary, fontSize = 10.5.sp)
