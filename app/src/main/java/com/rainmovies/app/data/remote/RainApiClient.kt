@@ -307,7 +307,8 @@ class RainApiClient(cacheDir: File? = null) {
         val sources = streamJson.optJSONArray("sources") ?: JSONArray()
         for (i in 0 until sources.length()) {
             val s = sources.getJSONObject(i)
-            val u = s.optString("url").ifBlank { continue }
+            val u = s.optString("url")
+            if (u.isBlank()) continue
             val duration = s.optInt("duration", 0)
             // Skip short trailer/promo clips
             if (duration in 1..119) continue
